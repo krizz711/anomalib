@@ -58,6 +58,7 @@ from .utils import (
     get_dynamic_shapes_from_axes,
     get_example_input,
     get_onnx_dynamo_flag,
+    openvino_pre_processing,
     raise_missing_onnxscript_error,
     validate_input_names,
 )
@@ -297,7 +298,7 @@ class ExportMixin:
 
         import openvino as ov
 
-        with TemporaryDirectory() as onnx_directory:
+        with TemporaryDirectory() as onnx_directory, openvino_pre_processing(self):
             model_path = self.to_onnx(onnx_directory, model_file_name, input_size, **(onnx_kwargs or {}))
             export_root = create_export_root(export_root, ExportType.OPENVINO)
             ov_model_path = export_root / (model_file_name + ".xml")

@@ -3,11 +3,12 @@
 
 """Test the pre-processing transforms utils."""
 
-from torchvision.transforms.v2 import CenterCrop, Compose, Resize, ToTensor
+from torchvision.transforms.v2 import CenterCrop, Compose, InterpolationMode, Resize, ToTensor
 
-from anomalib.data.transforms import ExportableCenterCrop
+from anomalib.data.transforms import ExportableCenterCrop, ExportableResize
 from anomalib.pre_processing.utils.transform import (
     convert_center_crop_transform,
+    convert_resize_transform,
     disable_antialiasing,
     get_exportable_transform,
 )
@@ -71,3 +72,24 @@ def test_convert_centercrop() -> None:
     # Test with non-CenterCrop transform
     resize = Resize((224, 224))
     assert convert_center_crop_transform(resize) == resize
+
+
+def test_convert_resize() -> None:
+    """Test the convert_resize_transform function."""
+    # Test with Resize transform
+    resize = Resize(224, interpolation=InterpolationMode.BICUBIC, max_size=256, antialias=False)
+    converted_resize = convert_resize_transform(resize)
+    assert isinstance(converted_resize, ExportableResize)
+    for name in ("size", "interpolation", "max_size", "antialias"):
+        assert getattr(converted_resize, name) == getattr(resize, name)
+
+    # Test with nested Compose transform, which must not be modified
+    center_crop = CenterCrop((224, 224))
+    compose = Compose([Compose([resize]), center_crop])
+    converted_compose = convert_resize_transform(compose)
+    assert isinstance(converted_compose.transforms[0].transforms[0], ExportableResize)
+    assert converted_compose.transforms[1] is center_crop
+    assert compose.transforms[0].transforms[0] is resize
+
+    # Test with non-Resize transform
+    assert convert_resize_transform(center_crop) is center_crop

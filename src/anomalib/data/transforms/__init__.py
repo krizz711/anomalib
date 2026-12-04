@@ -5,6 +5,7 @@
 
 from .center_crop import ExportableCenterCrop
 from .multi_random_choice import MultiRandomChoice
+from .resize import ExportableResize
 from .square_pad import SquarePad
 
-__all__ = ["ExportableCenterCrop", "MultiRandomChoice", "SquarePad"]
+__all__ = ["ExportableCenterCrop", "ExportableResize", "MultiRandomChoice", "SquarePad"]

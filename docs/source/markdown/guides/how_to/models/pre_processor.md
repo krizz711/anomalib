@@ -106,7 +106,7 @@ print(exportable_transform == pre_processor.export_transform)  # True
 ```{note}
 The exportable transform that is infused in the model graph uses slightly different operations compared to the standard transform that is used during training and evaluation. This may cause small differences in the final model predictions between the standard model and the exported model. When encountering unexpected behaviour of your exported model, a good first step may be to confirm that the exported transforms are working as intended.
 
-Antialiasing is kept in the exported transform, so Torch and ONNX exports resize images exactly like `Engine.predict`. This needs `onnxscript>=0.7.1`. OpenVINO's CPU plugin does not yet apply antialiasing correctly for linear and cubic resizing, so an OpenVINO model can still score images larger than the model input differently.
+Antialiasing is kept in the exported transform, so exported models resize images exactly like `Engine.predict`. This needs `onnxscript>=0.7.1`. OpenVINO's CPU plugin ignores the antialiasing of an exported `Resize`, so OpenVINO exports use `ExportableResize` in its place, which computes the same result as two matrix products.
 ```
 
 ```{note}

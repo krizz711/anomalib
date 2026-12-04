@@ -5,11 +5,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
+from torch import nn
+
+from anomalib.pre_processing.utils.transform import convert_resize_transform
 
 if TYPE_CHECKING:
     from anomalib.deploy.export import ExportType
@@ -210,3 +214,26 @@ def create_export_root(export_root: str | Path, export_type: ExportType) -> Path
     export_root = Path(export_root) / "weights" / export_type.value
     export_root.mkdir(parents=True, exist_ok=True)
     return export_root
+
+
+@contextmanager
+def openvino_pre_processing(model: nn.Module) -> Iterator[None]:
+    """Export the pre-processing in a form that OpenVINO computes like PyTorch.
+
+    OpenVINO's CPU plugin does not apply the antialiasing of an exported ``Resize``. Inside
+    this context, the pre-processor therefore uses ``ExportableResize`` instead. The original
+    transform is restored afterward.
+
+    Args:
+        model (nn.Module): Model whose pre-processor, if any, gets exported.
+    """
+    pre_processor: Any = getattr(model, "pre_processor", None)
+    transform = getattr(pre_processor, "export_transform", None)
+    if transform is None:
+        yield
+        return
+    pre_processor.export_transform = convert_resize_transform(transform)
+    try:
+        yield
+    finally:
+        pre_processor.export_transform = transform

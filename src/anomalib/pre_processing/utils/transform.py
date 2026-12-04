@@ -11,7 +11,7 @@ import copy
 
 from torchvision.transforms.v2 import CenterCrop, Compose, Resize, Transform
 
-from anomalib.data.transforms import ExportableCenterCrop
+from anomalib.data.transforms import ExportableCenterCrop, ExportableResize
 
 
 def get_exportable_transform(transform: Transform | None) -> Transform | None:
@@ -123,4 +123,34 @@ def convert_center_crop_transform(transform: Transform) -> Transform:
         for index in range(len(transform.transforms)):
             tr = transform.transforms[index]
             transform.transforms[index] = convert_center_crop_transform(tr)
+    return transform
+
+
+def convert_resize_transform(transform: Transform) -> Transform:
+    """Convert torchvision's Resize to ExportableResize.
+
+    This function recursively converts any ``Resize`` transforms found within the provided
+    transform or transform composition to ``ExportableResize``. This is necessary because
+    OpenVINO's CPU plugin ignores the antialiasing of an exported ``Resize``.
+
+    Args:
+        transform (Transform): Transform or composition of transforms to process.
+
+    Returns:
+        Transform: The processed transform with all Resize transforms converted to
+            ExportableResize. The provided transform itself is not modified.
+
+    Example:
+        >>> from torchvision.transforms.v2 import Compose, Normalize, Resize
+        >>> transform = Compose([
+        ...     Resize((256, 256), antialias=True),
+        ...     Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        ... ])
+        >>> transform = convert_resize_transform(transform)
+        >>> # Now the Resize transform is converted to ExportableResize
+    """
+    if isinstance(transform, Resize):
+        return ExportableResize(transform.size, transform.interpolation, transform.max_size, transform.antialias)
+    if isinstance(transform, Compose):
+        return Compose([convert_resize_transform(tr) for tr in transform.transforms])
     return transform

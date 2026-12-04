@@ -5,15 +5,19 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 import torch
 from lightning.pytorch import LightningModule
 from timm.models.vision_transformer import Attention
+from torchvision.transforms.v2 import Compose, InterpolationMode, Normalize, Resize
 
+from anomalib.data.transforms import ExportableResize
 from anomalib.models import Dfm, Fre
 from anomalib.models.components.base.export_mixin import ExportMixin
+from anomalib.pre_processing import PreProcessor
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,6 +49,19 @@ class DummyExportModel(ExportMixin, LightningModule):
             DummyOutput: Dummy export output.
         """
         return DummyOutput(pred_score=batch.mean(dim=(1, 2, 3)) * self._weight, anomaly_map=None)
+
+
+class DummyPreProcessingExportModel(DummyExportModel):
+    """Model that returns the pre-processed image in place of an anomaly map."""
+
+    def __init__(self, pre_processor: torch.nn.Module | None) -> None:
+        super().__init__()
+        self.pre_processor = pre_processor
+
+    def forward(self, batch: torch.Tensor) -> DummyOutput:
+        """Return the mean and the pixels of the pre-processed image."""
+        image = self.pre_processor(batch) if self.pre_processor else batch
+        return DummyOutput(pred_score=image.mean(dim=(1, 2, 3)) * self._weight, anomaly_map=image)
 
 
 class DummyAttentionExportModel(DummyExportModel):
@@ -241,6 +258,58 @@ def test_to_onnx_dynamo_export_keeps_axes_dynamic(
     images = torch.rand(*run_shape)
     result = ov.Core().compile_model(str(onnx_path), "CPU", {"INFERENCE_PRECISION_HINT": "f32"})(images.numpy())[0]
     torch.testing.assert_close(torch.from_numpy(result), model(images).pred_score)
+
+
+@pytest.mark.parametrize("interpolation", [InterpolationMode.BILINEAR, InterpolationMode.BICUBIC])
+@pytest.mark.parametrize("input_size", [(90, 120), None])
+def test_to_openvino_matches_predict_transform(
+    tmp_path: Path,
+    input_size: tuple[int, int] | None,
+    interpolation: InterpolationMode,
+) -> None:
+    """An OpenVINO model resizes large images like the transform used by ``Engine.predict``."""
+    pytest.importorskip("onnxscript")
+    ov = pytest.importorskip("openvino")
+    transform = Compose([Resize((32, 24), interpolation), Normalize([0.5, 0.4, 0.3], [0.2, 0.3, 0.4])])
+    model = DummyPreProcessingExportModel(PreProcessor(transform)).eval()
+
+    path = model.to_openvino(tmp_path, input_size=input_size)
+
+    images = torch.rand(2, 3, 90, 120)
+    compiled = ov.Core().compile_model(str(path), "CPU", {"INFERENCE_PRECISION_HINT": "f32"})
+    actual = torch.from_numpy(compiled(images.numpy())["anomaly_map"])
+    torch.testing.assert_close(actual, transform(images), rtol=0, atol=1e-4)
+
+
+@pytest.mark.parametrize("fail_export", [False, True])
+def test_to_openvino_restores_export_transform(mocker: pytest.MockFixture, tmp_path: Path, fail_export: bool) -> None:
+    """Only the export itself uses ``ExportableResize``, restoring the original transform even after failure."""
+    pytest.importorskip("openvino")
+    model = DummyPreProcessingExportModel(PreProcessor(Resize((32, 24))))
+    export_transform = model.pre_processor.export_transform
+
+    def export(*_args: object, **_kwargs: object) -> None:
+        assert isinstance(model.pre_processor.export_transform, ExportableResize)
+        if fail_export:
+            msg = "capture failed"
+            raise RuntimeError(msg)
+
+    mocker.patch.object(model, "to_onnx", side_effect=export)
+    mocker.patch("openvino.convert_model")
+    mocker.patch("openvino.save_model")
+    with pytest.raises(RuntimeError, match="capture failed") if fail_export else nullcontext():
+        model.to_openvino(tmp_path)
+
+    assert type(export_transform) is Resize
+    assert model.pre_processor.export_transform is export_transform
+
+
+def test_to_openvino_without_pre_processor(tmp_path: Path) -> None:
+    """Models without a pre-processor can be exported."""
+    pytest.importorskip("onnxscript")
+    pytest.importorskip("openvino")
+
+    assert DummyExportModel().to_openvino(tmp_path, input_size=(32, 32)).exists()
 
 
 @pytest.mark.parametrize("fail_export", [False, True])

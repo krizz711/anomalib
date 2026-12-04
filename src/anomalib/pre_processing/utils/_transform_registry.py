@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from torchvision.transforms.v2 import CenterCrop, Compose, Grayscale, Normalize, Resize, Transform
 
-from anomalib.data.transforms import ExportableCenterCrop, SquarePad
+from anomalib.data.transforms import ExportableCenterCrop, ExportableResize, SquarePad
 
 
 class TransformRegistry:
@@ -101,7 +101,7 @@ for _cls in (CenterCrop, Compose, Grayscale, Normalize, Resize):
 # First-party transforms canonicalise to their package export. The concrete
 # module path (e.g. ``anomalib.data.transforms.square_pad.SquarePad``) remains
 # an accepted alias so specs written before this canonicalisation still load.
-for _cls in (ExportableCenterCrop, SquarePad):
+for _cls in (ExportableCenterCrop, ExportableResize, SquarePad):
     TRANSFORM_REGISTRY.register(_cls, f"anomalib.data.transforms.{_cls.__name__}")
 
 del _cls

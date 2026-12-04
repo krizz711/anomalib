@@ -9,7 +9,7 @@ from torchvision.transforms import v2
 from torchvision.transforms.v2 import InterpolationMode
 
 import anomalib.models
-from anomalib.data.transforms import ExportableCenterCrop, SquarePad
+from anomalib.data.transforms import ExportableCenterCrop, ExportableResize, SquarePad
 from anomalib.data.utils.generators.perlin import PerlinAnomalyGenerator
 from anomalib.models import __all__ as model_names
 from anomalib.pre_processing.utils._transform_registry import TRANSFORM_REGISTRY
@@ -26,6 +26,7 @@ from anomalib.pre_processing.utils.spec import spec_to_transform, transform_to_s
         v2.CenterCrop((96, 128)),
         v2.Grayscale(num_output_channels=3),
         ExportableCenterCrop((64, 80)),
+        ExportableResize((64, 80), interpolation=InterpolationMode.BICUBIC),
         SquarePad(),
         v2.Compose([SquarePad(), v2.Resize((224, 224))]),
     ],
